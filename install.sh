@@ -86,16 +86,23 @@ else err "need sha256sum or shasum to verify the download"; fi
 # --- install onto PATH ---
 chmod +x "$tmp/$asset"
 dest=/usr/local/bin
+# Only elevate with sudo when it can actually succeed: passwordless sudo, or a
+# controlling terminal to prompt on. In a non-interactive `curl | sh` (CI, no tty)
+# fall back to a user-writable dir instead of failing on a sudo password prompt.
 if [ -w "$dest" ]; then
   mv "$tmp/$asset" "$dest/$BIN"
-elif have sudo; then
+elif have sudo && { : </dev/tty; } 2>/dev/null; then
+  # A controlling terminal exists, so sudo can prompt for a password.
   echo "installing to $dest (sudo) …"
   sudo mv "$tmp/$asset" "$dest/$BIN"
 else
   dest="$HOME/.local/bin"
   mkdir -p "$dest"
   mv "$tmp/$asset" "$dest/$BIN"
-  case ":$PATH:" in *":$dest:"*) : ;; *) echo "note: add $dest to your PATH" ;; esac
+  case ":$PATH:" in
+    *":$dest:"*) : ;;
+    *) echo "note: add $dest to your PATH (e.g. export PATH=\"$dest:\$PATH\")" ;;
+  esac
 fi
 echo "installed $BIN $tag to $dest/$BIN"
 
