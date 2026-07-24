@@ -2,9 +2,9 @@
   "schema": 1,
   "stable": null,
   "beta": {
-    "version": "0.0.1-beta.17",
-    "tag": "v0.0.1-beta.17"
+    "version": "0.0.1-beta.18",
+    "tag": "v0.0.1-beta.18"
   },
-  "updated_at": "2026-07-24T13:13:09Z",
-  "updated_from": "agenteye@652eb8e"
+  "updated_at": "2026-07-24T17:42:29Z",
+  "updated_from": "agenteye@37edc1f"
 }

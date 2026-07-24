@@ -1,8 +1,9 @@
 # AgentEye Collector
 
-The **AgentEye collector** is a small, per-machine daemon that ships your local
-[OpenAI Codex](https://developers.openai.com/codex) sessions — CLI, IDE, and desktop — to your
-AgentEye deployment. This repository hosts the installer and the release binaries.
+The **AgentEye collector** is a small, per-machine daemon that ships your local coding-agent
+sessions — [OpenAI Codex](https://developers.openai.com/codex) (CLI, IDE, and desktop),
+[OpenClaw](https://docs.openclaw.ai), and [Hermes](https://hermes-agent.nousresearch.com) — to
+your AgentEye deployment. This repository hosts the installer and the release binaries.
 
 ## Install
 
@@ -20,6 +21,9 @@ curl -fsSL https://raw.githubusercontent.com/FailproofAI/agenteye-collector/main
 
 The installer detects your OS/arch, **verifies the binary's SHA-256 checksum**, installs it on your
 `PATH`, and (when given a URL + key) installs a **systemd** (Linux) or **launchd** (macOS) service.
+
+Turn on session capture per agent with `--codex-enabled`, `--openclaw-enabled`, and/or
+`--hermes-enabled` (each off by default) — combine as many as you run.
 
 It installs the current **stable** release. Pass `--beta` for the pre-release channel, or
 `--version <X>` to pin an exact version. While no stable release has been promoted yet, the
