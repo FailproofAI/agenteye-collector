@@ -156,16 +156,23 @@ fi
 echo "installed $BIN $tag to $dest/$BIN"
 
 # --- optionally configure + start the service ---
-if [ -n "$URL" ] && [ -n "$KEY" ]; then
+# The URL defaults to the hosted ingest endpoint, so a key alone is enough to start
+# shipping events; pass --url only to point at a different (e.g. self-hosted) server.
+if [ -n "$KEY" ]; then
   echo "setting up the background service …"
-  "$dest/$BIN" service install --url "$URL" --key "$KEY" $CODEX $SYSTEM
+  url_arg=""
+  [ -n "$URL" ] && url_arg="--url $URL"
+  # word-split is intentional: url_arg is either empty or "--url <url>".
+  # shellcheck disable=SC2086
+  "$dest/$BIN" service install $url_arg --key "$KEY" $CODEX $SYSTEM
   echo "done — verify with:  $BIN health"
 else
   cat <<EOF
 
-Installed. To start capturing your local Codex sessions, set up the service:
+Installed. To start capturing your local Codex sessions, set up the service with your key
+(events go to the hosted endpoint by default — add --url to point at your own server):
 
-  $BIN service install --url <YOUR_AGENTEYE_URL> --key <YOUR_EVENTS_ADD_KEY> --codex-enabled
+  $BIN service install --key <YOUR_EVENTS_ADD_KEY> --codex-enabled
 
 Then verify with:  $BIN health
 Update later with:  $BIN update
