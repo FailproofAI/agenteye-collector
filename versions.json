@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "stable": null,
+  "beta": {
+    "version": "0.0.1-beta.16",
+    "tag": "v0.0.1-beta.16"
+  },
+  "updated_at": "2026-07-24T12:21:09Z",
+  "updated_from": "agenteye@12ee6ec"
+}

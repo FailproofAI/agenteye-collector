@@ -18,6 +18,7 @@ BIN="agenteye-collector"
 URL="${AGENTEYE_URL:-}"
 KEY="${AGENTEYE_KEY:-}"
 VERSION="${AGENTEYE_COLLECTOR_VERSION:-}"
+CHANNEL=stable
 CODEX=""
 SYSTEM=""
 while [ $# -gt 0 ]; do
@@ -28,6 +29,7 @@ while [ $# -gt 0 ]; do
     --key=*) KEY="${1#*=}"; shift ;;
     --version) VERSION="$2"; shift 2 ;;
     --version=*) VERSION="${1#*=}"; shift ;;
+    --beta) CHANNEL=beta; shift ;;
     --codex-enabled | --codex) CODEX="--codex-enabled"; shift ;;
     --system) SYSTEM="--system"; shift ;;
     *) echo "warning: ignoring unknown arg '$1'" >&2; shift ;;
@@ -37,8 +39,11 @@ done
 err() { echo "error: $*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
 dl() { # dl <url> <out>
-  if have curl; then curl -fsSL "$1" -o "$2"
-  elif have wget; then wget -qO "$2" "$1"
+  # Name the URL on failure. Both downloaders are quiet by design (-s / -q), so an
+  # unhandled 404 would otherwise abort under `set -e` with no output at all — the
+  # user sees "downloading …" and then nothing.
+  if have curl; then curl -fsSL "$1" -o "$2" || err "download failed: $1"
+  elif have wget; then wget -qO "$2" "$1" || err "download failed: $1"
   else err "need curl or wget to download"; fi
 }
 
@@ -60,13 +65,41 @@ asset="${BIN}-${os}-${arch}"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT INT TERM
 
-# --- resolve version (latest, or pinned) ---
-if [ -z "$VERSION" ]; then
-  dl "https://api.github.com/repos/$REPO/releases/latest" "$tmp/rel.json"
-  tag=$(grep -m1 '"tag_name"' "$tmp/rel.json" | sed -E 's/.*"tag_name":[[:space:]]*"([^"]+)".*/\1/')
-  [ -n "$tag" ] || err "could not resolve the latest version"
-else
+# --- resolve version (channel, or pinned) ---
+#
+# Read the channel pointers from versions.json rather than the GitHub API's
+# releases/latest. That endpoint EXCLUDES pre-releases, so on a repo publishing only
+# betas it 404s and this installer would die with no usable version. It is also rate
+# limited to 60 requests/hour per IP, which a fleet behind one NAT would exhaust.
+# raw.githubusercontent.com has neither problem (it does cache for a few minutes).
+#
+# Extract one channel's tag: strip all whitespace so the JSON is one line, isolate the
+# channel's object, then pull its tag. A null channel has no {...} and yields "".
+manifest_tag() { # manifest_tag <file> <channel>
+  tr -d '\n\r\t ' < "$1" \
+    | sed -n "s/.*\"$2\":{\([^}]*\)}.*/\1/p" \
+    | sed -n 's/.*"tag":"\([^"]*\)".*/\1/p'
+}
+
+if [ -n "$VERSION" ]; then
   case "$VERSION" in v*) tag="$VERSION" ;; *) tag="v$VERSION" ;; esac
+else
+  dl "https://raw.githubusercontent.com/$REPO/main/versions.json" "$tmp/versions.json"
+  tag=$(manifest_tag "$tmp/versions.json" "$CHANNEL")
+
+  # Nothing promoted to stable yet is an expected state, not a broken install: fall back
+  # to beta so `curl | sh` works, but say so, and point at the matching update command —
+  # otherwise the user lands on a pre-release whose `update` (stable by default) would
+  # then report nothing to do, forever.
+  if [ -z "$tag" ] && [ "$CHANNEL" = stable ]; then
+    tag=$(manifest_tag "$tmp/versions.json" beta)
+    if [ -n "$tag" ]; then
+      CHANNEL=beta
+      echo "note: no stable release published yet — installing the current beta ($tag)."
+      echo "      keep it current with:  agenteye-collector update --beta"
+    fi
+  fi
+  [ -n "$tag" ] || err "could not resolve a $CHANNEL release from versions.json"
 fi
 base="https://github.com/$REPO/releases/download/$tag"
 
@@ -76,7 +109,10 @@ dl "$base/$asset" "$tmp/$asset"
 dl "$base/SHA256SUMS" "$tmp/SHA256SUMS"
 
 echo "verifying checksum …"
-want=$(awk -v a="$asset" 'index($0, a) { print $1; exit }' "$tmp/SHA256SUMS")
+# Match the asset name exactly. A substring match would let a shorter name pick up a
+# longer one's hash (e.g. `…-windows-x86_64` matching `…-windows-x86_64.exe`).
+# The `*` prefix is sha256sum's binary-mode marker.
+want=$(awk -v a="$asset" '{ n = $2; sub(/^\*/, "", n); if (n == a) { print $1; exit } }' "$tmp/SHA256SUMS")
 [ -n "$want" ] || err "no checksum for $asset in SHA256SUMS"
 if have sha256sum; then got=$(sha256sum "$tmp/$asset" | awk '{print $1}')
 elif have shasum; then got=$(shasum -a 256 "$tmp/$asset" | awk '{print $1}')
@@ -85,17 +121,37 @@ else err "need sha256sum or shasum to verify the download"; fi
 
 # --- install onto PATH ---
 chmod +x "$tmp/$asset"
-dest=/usr/local/bin
-if [ -w "$dest" ]; then
-  mv "$tmp/$asset" "$dest/$BIN"
-elif have sudo; then
-  echo "installing to $dest (sudo) …"
-  sudo mv "$tmp/$asset" "$dest/$BIN"
-else
+
+# Install into a user-writable dir on PATH. Used both when we never had privileges and as
+# the fallback when a sudo install fails, so the two paths can't drift.
+install_user_local() {
   dest="$HOME/.local/bin"
   mkdir -p "$dest"
   mv "$tmp/$asset" "$dest/$BIN"
-  case ":$PATH:" in *":$dest:"*) : ;; *) echo "note: add $dest to your PATH" ;; esac
+  case ":$PATH:" in
+    *":$dest:"*) : ;;
+    *) echo "note: add $dest to your PATH (e.g. export PATH=\"$dest:\$PATH\")" ;;
+  esac
+}
+
+dest=/usr/local/bin
+# Only elevate with sudo when it can actually succeed: passwordless sudo, or a
+# controlling terminal to prompt on. In a non-interactive `curl | sh` (CI, no tty)
+# fall back to a user-writable dir instead of failing on a sudo password prompt.
+if [ -w "$dest" ]; then
+  mv "$tmp/$asset" "$dest/$BIN"
+elif have sudo && { : </dev/tty; } 2>/dev/null; then
+  # A controlling terminal exists, so sudo can prompt for a password — but the prompt can
+  # still fail (wrong password, requiretty, sudoers disallows), and `set -e` would abort
+  # the whole install on that. Fall back to the user-writable dir instead of leaving the
+  # user with nothing installed.
+  echo "installing to $dest (sudo) …"
+  if ! sudo mv "$tmp/$asset" "$dest/$BIN"; then
+    echo "note: sudo install failed; falling back to a user-writable dir."
+    install_user_local
+  fi
+else
+  install_user_local
 fi
 echo "installed $BIN $tag to $dest/$BIN"
 
