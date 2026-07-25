@@ -7,35 +7,18 @@
 # verifies its SHA-256 checksum, installs it on your PATH, and — if you pass a URL
 # and key — installs it as a background service. Tokenless.
 #
+# Session capture is off until you turn it on per source: --codex-enabled,
+# --openclaw-enabled, --hermes-enabled. Combine as many as you run.
+#
 # Configure via flags or env vars:
-#   curl -fsSL <url> | sh -s -- --url https://ingest.example.com/events --key sk-… --codex-enabled
+#   curl -fsSL <url> | sh -s -- --key sk-… --codex-enabled --hermes-enabled
 #   curl -fsSL <url> | AGENTEYE_URL=… AGENTEYE_KEY=… sh
 set -eu
 
 REPO="FailproofAI/agenteye-collector"
 BIN="agenteye-collector"
 
-URL="${AGENTEYE_URL:-}"
-KEY="${AGENTEYE_KEY:-}"
-VERSION="${AGENTEYE_COLLECTOR_VERSION:-}"
-CHANNEL=stable
-CODEX=""
-SYSTEM=""
-while [ $# -gt 0 ]; do
-  case "$1" in
-    --url) URL="$2"; shift 2 ;;
-    --url=*) URL="${1#*=}"; shift ;;
-    --key) KEY="$2"; shift 2 ;;
-    --key=*) KEY="${1#*=}"; shift ;;
-    --version) VERSION="$2"; shift 2 ;;
-    --version=*) VERSION="${1#*=}"; shift ;;
-    --beta) CHANNEL=beta; shift ;;
-    --codex-enabled | --codex) CODEX="--codex-enabled"; shift ;;
-    --system) SYSTEM="--system"; shift ;;
-    *) echo "warning: ignoring unknown arg '$1'" >&2; shift ;;
-  esac
-done
-
+# Defined before the argument loop below, which calls err() on an unknown flag.
 err() { echo "error: $*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
 dl() { # dl <url> <out>
@@ -46,6 +29,40 @@ dl() { # dl <url> <out>
   elif have wget; then wget -qO "$2" "$1" || err "download failed: $1"
   else err "need curl or wget to download"; fi
 }
+
+URL="${AGENTEYE_URL:-}"
+KEY="${AGENTEYE_KEY:-}"
+VERSION="${AGENTEYE_COLLECTOR_VERSION:-}"
+CHANNEL=stable
+CODEX=""
+OPENCLAW=""
+HERMES=""
+SYSTEM=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --url) URL="$2"; shift 2 ;;
+    --url=*) URL="${1#*=}"; shift ;;
+    --key) KEY="$2"; shift 2 ;;
+    --key=*) KEY="${1#*=}"; shift ;;
+    --version) VERSION="$2"; shift 2 ;;
+    --version=*) VERSION="${1#*=}"; shift ;;
+    --beta) CHANNEL=beta; shift ;;
+    # One branch per capture source. These are a hand-kept mirror of the binary's
+    # own flags — the collector growing a source does NOT update this file, so add
+    # a branch here in the same change, and mirror it into the README's flag list.
+    --codex-enabled | --codex) CODEX="--codex-enabled"; shift ;;
+    --openclaw-enabled | --openclaw) OPENCLAW="--openclaw-enabled"; shift ;;
+    --hermes-enabled | --hermes) HERMES="--hermes-enabled"; shift ;;
+    --system) SYSTEM="--system"; shift ;;
+    # Unknown flags are FATAL, not a warning. This branch used to warn and continue,
+    # which made the missing --openclaw-enabled / --hermes-enabled branches above
+    # invisible: the README documented both, passing either printed one line into a
+    # `curl | sh` pipeline nobody reads, the service installed with the source OFF,
+    # and the installer still exited 0. Failing closed turns the next missed flag
+    # into a loud error instead of silent non-capture.
+    *) err "unknown option '$1'. Supported: --url --key --version --beta --codex-enabled --openclaw-enabled --hermes-enabled --system" ;;
+  esac
+done
 
 # --- detect os/arch (must match the release asset names) ---
 os=$(uname -s)
@@ -162,17 +179,27 @@ if [ -n "$KEY" ]; then
   echo "setting up the background service …"
   url_arg=""
   [ -n "$URL" ] && url_arg="--url $URL"
-  # word-split is intentional: url_arg is either empty or "--url <url>".
+  # word-split is intentional: each of these is either empty or one whole flag
+  # ("--url <url>", "--codex-enabled", …), so an empty one must vanish entirely
+  # rather than become an empty argument.
   # shellcheck disable=SC2086
-  "$dest/$BIN" service install $url_arg --key "$KEY" $CODEX $SYSTEM
+  "$dest/$BIN" service install $url_arg --key "$KEY" $CODEX $OPENCLAW $HERMES $SYSTEM
+  if [ -z "$CODEX$OPENCLAW$HERMES" ]; then
+    echo "note: no session capture enabled — the service will ship spooled events only."
+    echo "      re-run with --codex-enabled, --openclaw-enabled and/or --hermes-enabled to capture sessions."
+  fi
   echo "done — verify with:  $BIN health"
 else
   cat <<EOF
 
-Installed. To start capturing your local Codex sessions, set up the service with your key
-(events go to the hosted endpoint by default — add --url to point at your own server):
+Installed. To start capturing your local coding-agent sessions, set up the service with
+your key (events go to the hosted endpoint by default — add --url to point at your own
+server), enabling each agent you run:
 
-  $BIN service install --key <YOUR_EVENTS_ADD_KEY> --codex-enabled
+  $BIN service install --key <YOUR_EVENTS_ADD_KEY> --codex-enabled --openclaw-enabled --hermes-enabled
+
+That is one command — drop the flags for agents you do not run. Re-running it replaces the
+previous configuration rather than adding to it.
 
 Then verify with:  $BIN health
 Update later with:  $BIN update
