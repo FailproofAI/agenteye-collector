@@ -37,6 +37,7 @@ CHANNEL=stable
 CODEX=""
 OPENCLAW=""
 HERMES=""
+OPENCLAW_OPTS=""
 SYSTEM=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -53,6 +54,14 @@ while [ $# -gt 0 ]; do
     --codex-enabled | --codex) CODEX="--codex-enabled"; shift ;;
     --openclaw-enabled | --openclaw) OPENCLAW="--openclaw-enabled"; shift ;;
     --hermes-enabled | --hermes) HERMES="--hermes-enabled"; shift ;;
+    # OpenClaw tuning. Only needed when OpenClaw does not write where it usually does
+    # (its runtime log lives in /tmp, which container deployments do not mount out).
+    --openclaw-log-dir) OPENCLAW_OPTS="$OPENCLAW_OPTS --openclaw-log-dir $2"; shift 2 ;;
+    --openclaw-log-dir=*) OPENCLAW_OPTS="$OPENCLAW_OPTS --openclaw-log-dir ${1#*=}"; shift ;;
+    --openclaw-state-dir) OPENCLAW_OPTS="$OPENCLAW_OPTS --openclaw-home $2"; shift 2 ;;
+    --openclaw-state-dir=*) OPENCLAW_OPTS="$OPENCLAW_OPTS --openclaw-home ${1#*=}"; shift ;;
+    --no-openclaw-gateway-log) OPENCLAW_OPTS="$OPENCLAW_OPTS --openclaw-gateway-log-enabled false"; shift ;;
+    --openclaw-single-agent) OPENCLAW_OPTS="$OPENCLAW_OPTS --openclaw-agent-id-from-path false"; shift ;;
     --system) SYSTEM="--system"; shift ;;
     # Unknown flags are FATAL, not a warning. This branch used to warn and continue,
     # which made the missing --openclaw-enabled / --hermes-enabled branches above
@@ -60,7 +69,7 @@ while [ $# -gt 0 ]; do
     # `curl | sh` pipeline nobody reads, the service installed with the source OFF,
     # and the installer still exited 0. Failing closed turns the next missed flag
     # into a loud error instead of silent non-capture.
-    *) err "unknown option '$1'. Supported: --url --key --version --beta --codex-enabled --openclaw-enabled --hermes-enabled --system" ;;
+    *) err "unknown option '$1'. Supported: --url --key --version --beta --codex-enabled --openclaw-enabled --hermes-enabled --openclaw-state-dir --openclaw-log-dir --no-openclaw-gateway-log --openclaw-single-agent --system" ;;
   esac
 done
 
@@ -183,7 +192,7 @@ if [ -n "$KEY" ]; then
   # ("--url <url>", "--codex-enabled", …), so an empty one must vanish entirely
   # rather than become an empty argument.
   # shellcheck disable=SC2086
-  "$dest/$BIN" service install $url_arg --key "$KEY" $CODEX $OPENCLAW $HERMES $SYSTEM
+  "$dest/$BIN" service install $url_arg --key "$KEY" $CODEX $OPENCLAW $OPENCLAW_OPTS $HERMES $SYSTEM
   if [ -z "$CODEX$OPENCLAW$HERMES" ]; then
     echo "note: no session capture enabled — the service will ship spooled events only."
     echo "      re-run with --codex-enabled, --openclaw-enabled and/or --hermes-enabled to capture sessions."
