@@ -10,8 +10,12 @@
 # Session capture is off until you turn it on per source: --codex-enabled,
 # --openclaw-enabled, --hermes-enabled. Combine as many as you run.
 #
+# Running OpenClaw out of more than one state dir? Add --openclaw-extra-path per
+# extra install, e.g. --openclaw-extra-path profile2=/home/u/.openclaw-profile2
+#
 # Configure via flags or env vars:
 #   curl -fsSL <url> | sh -s -- --key sk-… --codex-enabled --hermes-enabled
+#   curl -fsSL <url> | sh -s -- --key sk-… --hermes-enabled --hermes-extra-path prod=/srv/hermes
 #   curl -fsSL <url> | AGENTEYE_URL=… AGENTEYE_KEY=… sh
 set -eu
 
@@ -38,6 +42,7 @@ CODEX=""
 OPENCLAW=""
 HERMES=""
 OPENCLAW_OPTS=""
+HERMES_OPTS=""
 SYSTEM=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -54,12 +59,30 @@ while [ $# -gt 0 ]; do
     --codex-enabled | --codex) CODEX="--codex-enabled"; shift ;;
     --openclaw-enabled | --openclaw) OPENCLAW="--openclaw-enabled"; shift ;;
     --hermes-enabled | --hermes) HERMES="--hermes-enabled"; shift ;;
+    # Hermes folders. The primary one only needs naming when Hermes does not live in
+    # ~/.hermes; extra ones are additive and repeatable, and each may be given as
+    # label=path when the folder name would not make a good label on its own.
+    --hermes-default-path) HERMES_OPTS="$HERMES_OPTS --hermes-default-path $2"; shift 2 ;;
+    --hermes-default-path=*) HERMES_OPTS="$HERMES_OPTS --hermes-default-path ${1#*=}"; shift ;;
+    --hermes-path) HERMES_OPTS="$HERMES_OPTS --hermes-default-path $2"; shift 2 ;;
+    --hermes-path=*) HERMES_OPTS="$HERMES_OPTS --hermes-default-path ${1#*=}"; shift ;;
+    --hermes-extra-path) HERMES_OPTS="$HERMES_OPTS --hermes-extra-path $2"; shift 2 ;;
+    --hermes-extra-path=*) HERMES_OPTS="$HERMES_OPTS --hermes-extra-path ${1#*=}"; shift ;;
     # OpenClaw tuning. Only needed when OpenClaw does not write where it usually does
     # (its runtime log lives in /tmp, which container deployments do not mount out).
     --openclaw-log-dir) OPENCLAW_OPTS="$OPENCLAW_OPTS --openclaw-log-dir $2"; shift 2 ;;
     --openclaw-log-dir=*) OPENCLAW_OPTS="$OPENCLAW_OPTS --openclaw-log-dir ${1#*=}"; shift ;;
-    --openclaw-state-dir) OPENCLAW_OPTS="$OPENCLAW_OPTS --openclaw-home $2"; shift 2 ;;
-    --openclaw-state-dir=*) OPENCLAW_OPTS="$OPENCLAW_OPTS --openclaw-home ${1#*=}"; shift ;;
+    # Installer flag names mirror the binary's, so there is one name per concept to learn.
+    # `--openclaw-state-dir` predates that and stays as an alias.
+    --openclaw-default-path) OPENCLAW_OPTS="$OPENCLAW_OPTS --openclaw-default-path $2"; shift 2 ;;
+    --openclaw-default-path=*) OPENCLAW_OPTS="$OPENCLAW_OPTS --openclaw-default-path ${1#*=}"; shift ;;
+    --openclaw-state-dir) OPENCLAW_OPTS="$OPENCLAW_OPTS --openclaw-default-path $2"; shift 2 ;;
+    --openclaw-state-dir=*) OPENCLAW_OPTS="$OPENCLAW_OPTS --openclaw-default-path ${1#*=}"; shift ;;
+    # Additional state dirs, for a host running more than one OpenClaw install. Repeatable;
+    # each value is `path` or `label=path`. Without this branch the flag would be
+    # documented everywhere and undeliverable here, which is how #462 shipped.
+    --openclaw-extra-path) OPENCLAW_OPTS="$OPENCLAW_OPTS --openclaw-extra-path $2"; shift 2 ;;
+    --openclaw-extra-path=*) OPENCLAW_OPTS="$OPENCLAW_OPTS --openclaw-extra-path ${1#*=}"; shift ;;
     --no-openclaw-gateway-log) OPENCLAW_OPTS="$OPENCLAW_OPTS --openclaw-gateway-log-enabled false"; shift ;;
     --openclaw-single-agent) OPENCLAW_OPTS="$OPENCLAW_OPTS --openclaw-agent-id-from-path false"; shift ;;
     --system) SYSTEM="--system"; shift ;;
@@ -69,7 +92,7 @@ while [ $# -gt 0 ]; do
     # `curl | sh` pipeline nobody reads, the service installed with the source OFF,
     # and the installer still exited 0. Failing closed turns the next missed flag
     # into a loud error instead of silent non-capture.
-    *) err "unknown option '$1'. Supported: --url --key --version --beta --codex-enabled --openclaw-enabled --hermes-enabled --openclaw-state-dir --openclaw-log-dir --no-openclaw-gateway-log --openclaw-single-agent --system" ;;
+    *) err "unknown option '$1'. Supported: --url --key --version --beta --codex-enabled --openclaw-enabled --hermes-enabled --openclaw-default-path --openclaw-extra-path --openclaw-state-dir --openclaw-log-dir --no-openclaw-gateway-log --openclaw-single-agent --system" ;;
   esac
 done
 
@@ -192,7 +215,7 @@ if [ -n "$KEY" ]; then
   # ("--url <url>", "--codex-enabled", …), so an empty one must vanish entirely
   # rather than become an empty argument.
   # shellcheck disable=SC2086
-  "$dest/$BIN" service install $url_arg --key "$KEY" $CODEX $OPENCLAW $OPENCLAW_OPTS $HERMES $SYSTEM
+  "$dest/$BIN" service install $url_arg --key "$KEY" $CODEX $OPENCLAW $OPENCLAW_OPTS $HERMES $HERMES_OPTS $SYSTEM
   if [ -z "$CODEX$OPENCLAW$HERMES" ]; then
     echo "note: no session capture enabled — the service will ship spooled events only."
     echo "      re-run with --codex-enabled, --openclaw-enabled and/or --hermes-enabled to capture sessions."
