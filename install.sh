@@ -8,13 +8,16 @@
 # and key — installs it as a background service. Tokenless.
 #
 # Session capture is off until you turn it on per source: --codex-enabled,
-# --openclaw-enabled, --hermes-enabled. Combine as many as you run.
+# --claude-enabled, --openclaw-enabled, --hermes-enabled. Combine as many as you run.
 #
 # Running OpenClaw out of more than one state dir? Add --openclaw-extra-path per
 # extra install, e.g. --openclaw-extra-path profile2=/home/u/.openclaw-profile2
 #
+# Keeping Claude Code somewhere other than ~/.claude? Name the transcript folder,
+# e.g. --claude-projects-path /home/u/.config/claude/projects
+#
 # Configure via flags or env vars:
-#   curl -fsSL <url> | sh -s -- --key sk-… --codex-enabled --hermes-enabled
+#   curl -fsSL <url> | sh -s -- --key sk-… --codex-enabled --claude-enabled
 #   curl -fsSL <url> | sh -s -- --key sk-… --hermes-enabled --hermes-extra-path prod=/srv/hermes
 #   curl -fsSL <url> | AGENTEYE_URL=… AGENTEYE_KEY=… sh
 set -eu
@@ -39,8 +42,10 @@ KEY="${AGENTEYE_KEY:-}"
 VERSION="${AGENTEYE_COLLECTOR_VERSION:-}"
 CHANNEL=stable
 CODEX=""
+CLAUDE=""
 OPENCLAW=""
 HERMES=""
+CLAUDE_OPTS=""
 OPENCLAW_OPTS=""
 HERMES_OPTS=""
 SYSTEM=""
@@ -57,8 +62,15 @@ while [ $# -gt 0 ]; do
     # own flags — the collector growing a source does NOT update this file, so add
     # a branch here in the same change, and mirror it into the README's flag list.
     --codex-enabled | --codex) CODEX="--codex-enabled"; shift ;;
+    --claude-enabled | --claude) CLAUDE="--claude-enabled"; shift ;;
     --openclaw-enabled | --openclaw) OPENCLAW="--openclaw-enabled"; shift ;;
     --hermes-enabled | --hermes) HERMES="--hermes-enabled"; shift ;;
+    # Claude Code's transcript folder. Only needed when it is not under ~/.claude:
+    # the service starts from a near-empty environment, so a CLAUDE_CONFIG_DIR that
+    # only exists in the user's shell profile is invisible to it and capture would
+    # come up pointed at a directory that does not exist.
+    --claude-projects-path) CLAUDE_OPTS="$CLAUDE_OPTS --claude-projects-path $2"; shift 2 ;;
+    --claude-projects-path=*) CLAUDE_OPTS="$CLAUDE_OPTS --claude-projects-path ${1#*=}"; shift ;;
     # Hermes folders. The primary one only needs naming when Hermes does not live in
     # ~/.hermes; extra ones are additive and repeatable, and each may be given as
     # label=path when the folder name would not make a good label on its own.
@@ -92,7 +104,7 @@ while [ $# -gt 0 ]; do
     # `curl | sh` pipeline nobody reads, the service installed with the source OFF,
     # and the installer still exited 0. Failing closed turns the next missed flag
     # into a loud error instead of silent non-capture.
-    *) err "unknown option '$1'. Supported: --url --key --version --beta --codex-enabled --openclaw-enabled --hermes-enabled --openclaw-default-path --openclaw-extra-path --openclaw-state-dir --openclaw-log-dir --no-openclaw-gateway-log --openclaw-single-agent --system" ;;
+    *) err "unknown option '$1'. Supported: --url --key --version --beta --codex-enabled --claude-enabled --openclaw-enabled --hermes-enabled --claude-projects-path --openclaw-default-path --openclaw-extra-path --openclaw-state-dir --openclaw-log-dir --no-openclaw-gateway-log --openclaw-single-agent --system" ;;
   esac
 done
 
@@ -215,10 +227,10 @@ if [ -n "$KEY" ]; then
   # ("--url <url>", "--codex-enabled", …), so an empty one must vanish entirely
   # rather than become an empty argument.
   # shellcheck disable=SC2086
-  "$dest/$BIN" service install $url_arg --key "$KEY" $CODEX $OPENCLAW $OPENCLAW_OPTS $HERMES $HERMES_OPTS $SYSTEM
-  if [ -z "$CODEX$OPENCLAW$HERMES" ]; then
+  "$dest/$BIN" service install $url_arg --key "$KEY" $CODEX $CLAUDE $CLAUDE_OPTS $OPENCLAW $OPENCLAW_OPTS $HERMES $HERMES_OPTS $SYSTEM
+  if [ -z "$CODEX$CLAUDE$OPENCLAW$HERMES" ]; then
     echo "note: no session capture enabled — the service will ship spooled events only."
-    echo "      re-run with --codex-enabled, --openclaw-enabled and/or --hermes-enabled to capture sessions."
+    echo "      re-run with --codex-enabled, --claude-enabled, --openclaw-enabled and/or --hermes-enabled to capture sessions."
   fi
   echo "done — verify with:  $BIN health"
 else
@@ -228,7 +240,7 @@ Installed. To start capturing your local coding-agent sessions, set up the servi
 your key (events go to the hosted endpoint by default — add --url to point at your own
 server), enabling each agent you run:
 
-  $BIN service install --key <YOUR_EVENTS_ADD_KEY> --codex-enabled --openclaw-enabled --hermes-enabled
+  $BIN service install --key <YOUR_EVENTS_ADD_KEY> --codex-enabled --claude-enabled --openclaw-enabled --hermes-enabled
 
 That is one command — drop the flags for agents you do not run. Re-running it replaces the
 previous configuration rather than adding to it.

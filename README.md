@@ -2,8 +2,9 @@
 
 The **AgentEye collector** is a small, per-machine daemon that ships your local coding-agent
 sessions — [OpenAI Codex](https://developers.openai.com/codex) (CLI, IDE, and desktop),
-[OpenClaw](https://docs.openclaw.ai), and [Hermes](https://hermes-agent.nousresearch.com) — to
-your AgentEye deployment. This repository hosts the installer and the release binaries.
+[Claude Code](https://claude.com/claude-code), [OpenClaw](https://docs.openclaw.ai), and
+[Hermes](https://hermes-agent.nousresearch.com) — to your AgentEye deployment. This repository
+hosts the installer and the release binaries.
 
 ## Install
 
@@ -16,14 +17,15 @@ Or set it up as a background service in one step by passing your AgentEye ingest
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/FailproofAI/agenteye-collector/main/install.sh \
-  | sh -s -- --url https://ingest.example.com/events --key sk-… --codex-enabled
+  | sh -s -- --url https://ingest.example.com/events --key sk-… --codex-enabled --claude-enabled
 ```
 
 The installer detects your OS/arch, **verifies the binary's SHA-256 checksum**, installs it on your
 `PATH`, and (when given a URL + key) installs a **systemd** (Linux) or **launchd** (macOS) service.
 
-Turn on session capture per agent with `--codex-enabled`, `--openclaw-enabled`, and/or
-`--hermes-enabled` (each off by default) — combine as many as you run.
+Turn on session capture per agent with `--codex-enabled`, `--claude-enabled`,
+`--openclaw-enabled`, and/or `--hermes-enabled` (each off by default) — combine as many as you
+run.
 
 It installs the current **stable** release. Pass `--beta` for the pre-release channel, or
 `--version <X>` to pin an exact version. While no stable release has been promoted yet, the
