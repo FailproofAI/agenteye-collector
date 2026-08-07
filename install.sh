@@ -237,13 +237,16 @@ else
   cat <<EOF
 
 Installed. To start capturing your local coding-agent sessions, set up the service with
-your key (events go to the hosted endpoint by default — add --url to point at your own
-server), enabling each agent you run:
+your key, enabling each agent you run:
 
   $BIN service install --key <YOUR_EVENTS_ADD_KEY> --codex-enabled --claude-enabled --openclaw-enabled --hermes-enabled
 
 That is one command — drop the flags for agents you do not run. Re-running it replaces the
 previous configuration rather than adding to it.
+
+Events go to https://app.befailproof.ai/v1/events by default, which needs only an API
+key. Pass --url to send them elsewhere — your own server, or
+https://server.befailproof.ai/events, the ingest host, which supports mutual TLS.
 
 Then verify with:  $BIN health
 Update later with:  $BIN update
